@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.25",
+  "version": "0.5.26",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -935,6 +935,8 @@ const SPLIT_PATTERN = /[=<>|;&()]/
 const DRIVE_PATTERN = /^[A-Za-z]:[\\/]/
 const HOME_PATTERN = /^(~|\$HOME|%USERPROFILE%|\$env:USERPROFILE)(?=[\\/]|$)/i
 const GIT_BASH_DRIVE_PATTERN = /^\/([A-Za-z])(\/|$)/
+// A Windows switch such as `/c`, `/E`, `/MIR` or `/XD:x`: a word after one slash, no further slash.
+const SWITCH_PATTERN = /^\/[A-Za-z0-9?]+(:[^/]*)?$/
 
 const ALLOWED_SECTION_PATTERN = /^#+\s*(Allowed External Directories|외부 허용 디렉토리)\s*$/i
 const HEADING_PATTERN = /^#+\s/
@@ -1018,6 +1020,10 @@ export function parentDir(path: string): string {
 }
 
 function looksLikePath(token: string): boolean {
+  // Slashes alone are operators (`/`, `/=` once split at `=`, `//`), not the root folder.
+  if (/^\/+$/.test(token) || SWITCH_PATTERN.test(token)) {
+    return false
+  }
   return (
     DRIVE_PATTERN.test(token) ||
     /^(\/|\\\\|~|\$HOME|%USERPROFILE%|\$env:USERPROFILE)/i.test(token) ||
@@ -1092,8 +1098,8 @@ export function shellCandidates(command: string, cwd: string, home: string): Can
         return
       }
       if (expectCdTarget) {
-        if (part.startsWith('-')) {
-          return // cd option such as -L or PowerShell -Path
+        if (part.startsWith('-') || SWITCH_PATTERN.test(part)) {
+          return // cd option such as -L, PowerShell -Path or cmd /d
         }
         expectCdTarget = false
         if (!IGNORED_PATHS.has(part.toLowerCase()) && looksLikePath(part)) {

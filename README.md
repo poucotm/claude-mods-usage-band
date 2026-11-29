@@ -170,7 +170,7 @@ What counts as inside:
 - Claude Code's own folder for the project, `~/.claude/projects/<the project path with every character but letters and digits as '-'>` (memory, transcripts; under `CLAUDE_CONFIG_DIR` when that is set);
 - the folders you allowed for this session.
 
-Checked tools: `Read`, `Edit`, `Write`, `Glob`, `Grep` and `NotebookEdit` by their path, and `Bash` and `PowerShell` by the path-like words in the command (absolute paths, `~`, `..`, following `cd`). Reading a shell command this way is a best guess, so turn on Claude Code's sandboxing if you need a hard boundary.
+Checked tools: `Read`, `Edit`, `Write`, `Glob`, `Grep` and `NotebookEdit` by their path, and `Bash` and `PowerShell` by the path-like words in the command (absolute paths, `~`, `..`, following `cd`; operators such as `/` and `/=` and Windows switches such as `/c` or `/MIR` are not paths). Reading a shell command this way is a best guess, so turn on Claude Code's sandboxing if you need a hard boundary.
 
 The guard only asks or refuses. Whatever you allow still goes through Claude Code's normal permission check, with one exception: reads (`Read`, `Glob`, `Grep`) in a listed or allowed folder skip Claude Code's own prompt for reading outside the project, unless a settings rule asks for them. An edit to `CLAUDE.md` that changes the list is asked about too, so the list can't be widened silently. If the guard itself fails, the call is refused.
 
