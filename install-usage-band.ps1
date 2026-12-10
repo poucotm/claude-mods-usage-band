@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.27",
+  "version": "0.5.28",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -1043,6 +1043,10 @@ export function parentDir(path: string): string {
 function looksLikePath(token: string): boolean {
   // Slashes alone are operators (`/`, `/=` once split at `=`, `//`), not the root folder.
   if (/^\/+$/.test(token) || SWITCH_PATTERN.test(token)) {
+    return false
+  }
+  // A network path names a server and a share (`\\server\share`); `\\x1b[0` is an escape.
+  if (/^[\\/]{2}/.test(token) && !/^[\\/]{2}[^\\/]+[\\/][^\\/]/.test(token)) {
     return false
   }
   return (

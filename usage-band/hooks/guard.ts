@@ -106,6 +106,10 @@ function looksLikePath(token: string): boolean {
   if (/^\/+$/.test(token) || SWITCH_PATTERN.test(token)) {
     return false
   }
+  // A network path names a server and a share (`\\server\share`); `\\x1b[0` is an escape.
+  if (/^[\\/]{2}/.test(token) && !/^[\\/]{2}[^\\/]+[\\/][^\\/]/.test(token)) {
+    return false
+  }
   return (
     DRIVE_PATTERN.test(token) ||
     /^(\/|\\\\|~|\$HOME|%USERPROFILE%|\$env:USERPROFILE)/i.test(token) ||
