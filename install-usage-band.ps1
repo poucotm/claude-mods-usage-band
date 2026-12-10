@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.26",
+  "version": "0.5.27",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -111,6 +111,7 @@ import {
 } from './format'
 import {
   READ_TOOLS,
+  SHELL_TOOLS,
   callCandidates,
   classify,
   editedText,
@@ -119,7 +120,7 @@ import {
   normPath,
   projectDataDir,
 } from './guard'
-import type { Scope } from './guard'
+import type { Mounts, Scope } from './guard'
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
 
@@ -166,7 +167,19 @@ async function guardScope($: EngineInterface, session: string[]) {
     home,
   }
 
-  return { scope, cwd, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
+  // Git Bash's folders (Windows only): Git's own folder, from the bash Claude Code is told to use
+  // or the usual install place, and the temp folder.
+  const gitBash = await $.env.get('CLAUDE_CODE_GIT_BASH_PATH')
+  const programFiles = await $.env.get('ProgramFiles')
+  const mounts: Mounts | undefined =
+    gitBash || programFiles
+      ? {
+          root: gitBash ? gitBash.replace(/[\\/](usr[\\/])?bin[\\/]bash\.exe$/i, '') : `${programFiles}/Git`,
+          tmp: (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`,
+        }
+      : undefined
+
+  return { scope, cwd, mounts, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
 }
 
 const snapshot = (context: SessionContextUsage, rateLimits: SessionRateLimit[]): Snapshot => ({
@@ -696,8 +709,8 @@ export const register: Register = (on, options) => {
     }
 
     const input = e as unknown as Record<string, unknown>
-    const { scope, cwd, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
-    const candidates = callCandidates(e.tool, input, cwd, scope.home)
+    const { scope, cwd, mounts, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
+    const candidates = callCandidates(e.tool, input, cwd, scope.home, mounts)
 
     if (candidates === null) {
       return next(e)
@@ -718,7 +731,14 @@ export const register: Register = (on, options) => {
       }
     }
 
-    const { outside } = classify(candidates, scope)
+    let { outside } = classify(candidates, scope)
+
+    // A shell token is asked about only when its folder exists: symbols that merely look like
+    // paths aren't. A location that can't be checked (a network path) is still asked about.
+    if (SHELL_TOOLS.includes(e.tool)) {
+      const exists = await Promise.all(outside.map(o => $.fs.exists(o.dir).catch(() => true)))
+      outside = outside.filter((_, i) => exists[i])
+    }
 
     if (outside.length === 0) {
       return next(e)
@@ -936,7 +956,8 @@ const DRIVE_PATTERN = /^[A-Za-z]:[\\/]/
 const HOME_PATTERN = /^(~|\$HOME|%USERPROFILE%|\$env:USERPROFILE)(?=[\\/]|$)/i
 const GIT_BASH_DRIVE_PATTERN = /^\/([A-Za-z])(\/|$)/
 // A Windows switch such as `/c`, `/E`, `/MIR` or `/XD:x`: a word after one slash, no further slash.
-const SWITCH_PATTERN = /^\/[A-Za-z0-9?]+(:[^/]*)?$/
+// Git Bash's escaped form `//c` is one too.
+const SWITCH_PATTERN = /^\/\/?[A-Za-z0-9?]+(:[^/]*)?$/
 
 const ALLOWED_SECTION_PATTERN = /^#+\s*(Allowed External Directories|외부 허용 디렉토리)\s*$/i
 const HEADING_PATTERN = /^#+\s/
@@ -1031,6 +1052,24 @@ function looksLikePath(token: string): boolean {
   )
 }
 
+/** Where Git Bash's own folders really are: `/` is Git's folder, `/bin` its `usr/bin`, `/tmp` the temp folder. */
+export type Mounts = { root: string; tmp: string }
+
+/** A Git Bash path as the Windows path it stands for; drive paths (`/c/x`) and others stay as they are. */
+function mounted(token: string, mounts: Mounts): string {
+  // A one-level token (`/s`) stays a switch, as in `cmd //c dir /s`.
+  if (!token.startsWith('/') || token.startsWith('//') || GIT_BASH_DRIVE_PATTERN.test(token) || SWITCH_PATTERN.test(token)) {
+    return token
+  }
+  if (/^\/tmp(\/|$)/.test(token)) {
+    return mounts.tmp + token.slice(4)
+  }
+  if (/^\/bin(\/|$)/.test(token)) {
+    return `${mounts.root}/usr/bin${token.slice(4)}`
+  }
+  return mounts.root + token
+}
+
 /**
  * The folder Claude Code keeps this project's own data in (memory, transcripts, tool results):
  * `<config>/projects/<the project path with every character but letters and digits as '-'>`.
@@ -1079,9 +1118,10 @@ export function editedText(tool: string, input: Record<string, unknown>, current
 
 /**
  * Path-like tokens of a shell command, each with the folder it is relative to: a `cd <dir>`
- * moves that folder for the tokens after it, until a `)` leaves the subshell.
+ * moves that folder for the tokens after it, until a `)` leaves the subshell. With `mounts`
+ * (Git Bash) a path reads as where it really is.
  */
-export function shellCandidates(command: string, cwd: string, home: string): Candidate[] {
+export function shellCandidates(command: string, cwd: string, home: string, mounts?: Mounts): Candidate[] {
   const found: Candidate[] = []
   let base = cwd
   let expectCdTarget = false
@@ -1093,7 +1133,8 @@ export function shellCandidates(command: string, cwd: string, home: string): Can
       if (i > 0) {
         expectCdTarget = false // a separator (; & | ...) ended the cd command
       }
-      const part = raw.trim()
+      const trimmed = raw.trim()
+      const part = mounts ? mounted(trimmed, mounts) : trimmed
       if (!part) {
         return
       }
@@ -1131,9 +1172,11 @@ export function callCandidates(
   input: Record<string, unknown>,
   cwd: string,
   home: string,
+  mounts?: Mounts,
 ): Candidate[] | null {
   if (SHELL_TOOLS.includes(tool)) {
-    return shellCandidates(typeof input.command === 'string' ? input.command : '', cwd, home)
+    const command = typeof input.command === 'string' ? input.command : ''
+    return shellCandidates(command, cwd, home, tool === 'Bash' ? mounts : undefined)
   }
   if (!FILE_TOOLS.includes(tool)) {
     return null

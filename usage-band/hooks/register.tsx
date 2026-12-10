@@ -25,6 +25,7 @@ import {
 } from './format'
 import {
   READ_TOOLS,
+  SHELL_TOOLS,
   callCandidates,
   classify,
   editedText,
@@ -33,7 +34,7 @@ import {
   normPath,
   projectDataDir,
 } from './guard'
-import type { Scope } from './guard'
+import type { Mounts, Scope } from './guard'
 
 const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
 
@@ -80,7 +81,19 @@ async function guardScope($: EngineInterface, session: string[]) {
     home,
   }
 
-  return { scope, cwd, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
+  // Git Bash's folders (Windows only): Git's own folder, from the bash Claude Code is told to use
+  // or the usual install place, and the temp folder.
+  const gitBash = await $.env.get('CLAUDE_CODE_GIT_BASH_PATH')
+  const programFiles = await $.env.get('ProgramFiles')
+  const mounts: Mounts | undefined =
+    gitBash || programFiles
+      ? {
+          root: gitBash ? gitBash.replace(/[\\/](usr[\\/])?bin[\\/]bash\.exe$/i, '') : `${programFiles}/Git`,
+          tmp: (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`,
+        }
+      : undefined
+
+  return { scope, cwd, mounts, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
 }
 
 const snapshot = (context: SessionContextUsage, rateLimits: SessionRateLimit[]): Snapshot => ({
@@ -610,8 +623,8 @@ export const register: Register = (on, options) => {
     }
 
     const input = e as unknown as Record<string, unknown>
-    const { scope, cwd, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
-    const candidates = callCandidates(e.tool, input, cwd, scope.home)
+    const { scope, cwd, mounts, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
+    const candidates = callCandidates(e.tool, input, cwd, scope.home, mounts)
 
     if (candidates === null) {
       return next(e)
@@ -632,7 +645,14 @@ export const register: Register = (on, options) => {
       }
     }
 
-    const { outside } = classify(candidates, scope)
+    let { outside } = classify(candidates, scope)
+
+    // A shell token is asked about only when its folder exists: symbols that merely look like
+    // paths aren't. A location that can't be checked (a network path) is still asked about.
+    if (SHELL_TOOLS.includes(e.tool)) {
+      const exists = await Promise.all(outside.map(o => $.fs.exists(o.dir).catch(() => true)))
+      outside = outside.filter((_, i) => exists[i])
+    }
 
     if (outside.length === 0) {
       return next(e)

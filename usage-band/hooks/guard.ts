@@ -17,7 +17,8 @@ const DRIVE_PATTERN = /^[A-Za-z]:[\\/]/
 const HOME_PATTERN = /^(~|\$HOME|%USERPROFILE%|\$env:USERPROFILE)(?=[\\/]|$)/i
 const GIT_BASH_DRIVE_PATTERN = /^\/([A-Za-z])(\/|$)/
 // A Windows switch such as `/c`, `/E`, `/MIR` or `/XD:x`: a word after one slash, no further slash.
-const SWITCH_PATTERN = /^\/[A-Za-z0-9?]+(:[^/]*)?$/
+// Git Bash's escaped form `//c` is one too.
+const SWITCH_PATTERN = /^\/\/?[A-Za-z0-9?]+(:[^/]*)?$/
 
 const ALLOWED_SECTION_PATTERN = /^#+\s*(Allowed External Directories|외부 허용 디렉토리)\s*$/i
 const HEADING_PATTERN = /^#+\s/
@@ -112,6 +113,24 @@ function looksLikePath(token: string): boolean {
   )
 }
 
+/** Where Git Bash's own folders really are: `/` is Git's folder, `/bin` its `usr/bin`, `/tmp` the temp folder. */
+export type Mounts = { root: string; tmp: string }
+
+/** A Git Bash path as the Windows path it stands for; drive paths (`/c/x`) and others stay as they are. */
+function mounted(token: string, mounts: Mounts): string {
+  // A one-level token (`/s`) stays a switch, as in `cmd //c dir /s`.
+  if (!token.startsWith('/') || token.startsWith('//') || GIT_BASH_DRIVE_PATTERN.test(token) || SWITCH_PATTERN.test(token)) {
+    return token
+  }
+  if (/^\/tmp(\/|$)/.test(token)) {
+    return mounts.tmp + token.slice(4)
+  }
+  if (/^\/bin(\/|$)/.test(token)) {
+    return `${mounts.root}/usr/bin${token.slice(4)}`
+  }
+  return mounts.root + token
+}
+
 /**
  * The folder Claude Code keeps this project's own data in (memory, transcripts, tool results):
  * `<config>/projects/<the project path with every character but letters and digits as '-'>`.
@@ -160,9 +179,10 @@ export function editedText(tool: string, input: Record<string, unknown>, current
 
 /**
  * Path-like tokens of a shell command, each with the folder it is relative to: a `cd <dir>`
- * moves that folder for the tokens after it, until a `)` leaves the subshell.
+ * moves that folder for the tokens after it, until a `)` leaves the subshell. With `mounts`
+ * (Git Bash) a path reads as where it really is.
  */
-export function shellCandidates(command: string, cwd: string, home: string): Candidate[] {
+export function shellCandidates(command: string, cwd: string, home: string, mounts?: Mounts): Candidate[] {
   const found: Candidate[] = []
   let base = cwd
   let expectCdTarget = false
@@ -174,7 +194,8 @@ export function shellCandidates(command: string, cwd: string, home: string): Can
       if (i > 0) {
         expectCdTarget = false // a separator (; & | ...) ended the cd command
       }
-      const part = raw.trim()
+      const trimmed = raw.trim()
+      const part = mounts ? mounted(trimmed, mounts) : trimmed
       if (!part) {
         return
       }
@@ -212,9 +233,11 @@ export function callCandidates(
   input: Record<string, unknown>,
   cwd: string,
   home: string,
+  mounts?: Mounts,
 ): Candidate[] | null {
   if (SHELL_TOOLS.includes(tool)) {
-    return shellCandidates(typeof input.command === 'string' ? input.command : '', cwd, home)
+    const command = typeof input.command === 'string' ? input.command : ''
+    return shellCandidates(command, cwd, home, tool === 'Bash' ? mounts : undefined)
   }
   if (!FILE_TOOLS.includes(tool)) {
     return null
