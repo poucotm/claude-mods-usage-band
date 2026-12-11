@@ -73,10 +73,12 @@ async function guardScope($: EngineInterface, session: string[]) {
   const claudeMd = await $.fs.read(`${rootDir}/CLAUDE.md`).catch(() => '')
   const listed = loadAllowedDirs(claudeMd)
   const configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`
+  const temp = (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`
   const scope: Scope = {
     root: normPath(rootDir, rootDir, home),
-    // Claude Code's own folder for this project (memory, transcripts) counts as allowed.
-    allowed: [...listed, projectDataDir(configDir, rootDir)].map(dir => normPath(dir, rootDir, home)),
+    // Claude Code's own folder for this project (memory, transcripts) and the user's temp folder
+    // count as allowed.
+    allowed: [...listed, projectDataDir(configDir, rootDir), temp].map(dir => normPath(dir, rootDir, home)),
     session,
     home,
   }
@@ -89,7 +91,7 @@ async function guardScope($: EngineInterface, session: string[]) {
     gitBash || programFiles
       ? {
           root: gitBash ? gitBash.replace(/[\\/](usr[\\/])?bin[\\/]bash\.exe$/i, '') : `${programFiles}/Git`,
-          tmp: (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`,
+          tmp: temp,
         }
       : undefined
 

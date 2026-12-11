@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.28",
+  "version": "0.5.29",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -159,10 +159,12 @@ async function guardScope($: EngineInterface, session: string[]) {
   const claudeMd = await $.fs.read(`${rootDir}/CLAUDE.md`).catch(() => '')
   const listed = loadAllowedDirs(claudeMd)
   const configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`
+  const temp = (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`
   const scope: Scope = {
     root: normPath(rootDir, rootDir, home),
-    // Claude Code's own folder for this project (memory, transcripts) counts as allowed.
-    allowed: [...listed, projectDataDir(configDir, rootDir)].map(dir => normPath(dir, rootDir, home)),
+    // Claude Code's own folder for this project (memory, transcripts) and the user's temp folder
+    // count as allowed.
+    allowed: [...listed, projectDataDir(configDir, rootDir), temp].map(dir => normPath(dir, rootDir, home)),
     session,
     home,
   }
@@ -175,7 +177,7 @@ async function guardScope($: EngineInterface, session: string[]) {
     gitBash || programFiles
       ? {
           root: gitBash ? gitBash.replace(/[\\/](usr[\\/])?bin[\\/]bash\.exe$/i, '') : `${programFiles}/Git`,
-          tmp: (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`,
+          tmp: temp,
         }
       : undefined
 
@@ -1062,7 +1064,13 @@ export type Mounts = { root: string; tmp: string }
 /** A Git Bash path as the Windows path it stands for; drive paths (`/c/x`) and others stay as they are. */
 function mounted(token: string, mounts: Mounts): string {
   // A one-level token (`/s`) stays a switch, as in `cmd //c dir /s`.
-  if (!token.startsWith('/') || token.startsWith('//') || GIT_BASH_DRIVE_PATTERN.test(token) || SWITCH_PATTERN.test(token)) {
+  if (
+    !token.startsWith('/') ||
+    token.startsWith('//') ||
+    GIT_BASH_DRIVE_PATTERN.test(token) ||
+    SWITCH_PATTERN.test(token) ||
+    IGNORED_PATHS.has(token.toLowerCase())
+  ) {
     return token
   }
   if (/^\/tmp(\/|$)/.test(token)) {

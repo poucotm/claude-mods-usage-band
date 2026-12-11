@@ -123,7 +123,13 @@ export type Mounts = { root: string; tmp: string }
 /** A Git Bash path as the Windows path it stands for; drive paths (`/c/x`) and others stay as they are. */
 function mounted(token: string, mounts: Mounts): string {
   // A one-level token (`/s`) stays a switch, as in `cmd //c dir /s`.
-  if (!token.startsWith('/') || token.startsWith('//') || GIT_BASH_DRIVE_PATTERN.test(token) || SWITCH_PATTERN.test(token)) {
+  if (
+    !token.startsWith('/') ||
+    token.startsWith('//') ||
+    GIT_BASH_DRIVE_PATTERN.test(token) ||
+    SWITCH_PATTERN.test(token) ||
+    IGNORED_PATHS.has(token.toLowerCase())
+  ) {
     return token
   }
   if (/^\/tmp(\/|$)/.test(token)) {

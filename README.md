@@ -168,6 +168,7 @@ What counts as inside:
 
   `~`, `$HOME` and `%USERPROFILE%` expand to your home folder, relative paths are taken from the project folder, and on Windows case doesn't matter. The list is read on every call, so an edit applies at once. Only the project folder's own `CLAUDE.md` is read.
 - Claude Code's own folder for the project, `~/.claude/projects/<the project path with every character but letters and digits as '-'>` (memory, transcripts; under `CLAUDE_CONFIG_DIR` when that is set);
+- your temp folder, `%TEMP%` (`~/AppData/Local/Temp` when that isn't set);
 - the folders you allowed for this session.
 
 Checked tools: `Read`, `Edit`, `Write`, `Glob`, `Grep` and `NotebookEdit` by their path, and `Bash` and `PowerShell` by the path-like words in the command (absolute paths, `~`, `..`, following `cd`; operators such as `/` and `/=` and Windows switches such as `/c` or `/MIR` are not paths, and a network path needs a server and a share, so an escape such as `\\x1b[0` isn't one). A shell path is asked about only when its folder exists, and in `Bash` a Git Bash path is checked where it really is: `/tmp/x` in the temp folder, `/etc/x` or `/usr/x` in Git's folder. Reading a shell command this way is a best guess, so turn on Claude Code's sandboxing if you need a hard boundary.
