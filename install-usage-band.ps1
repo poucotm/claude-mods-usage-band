@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.29",
+  "version": "0.5.30",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -159,15 +159,8 @@ async function guardScope($: EngineInterface, session: string[]) {
   const claudeMd = await $.fs.read(`${rootDir}/CLAUDE.md`).catch(() => '')
   const listed = loadAllowedDirs(claudeMd)
   const configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) ?? `${home}/.claude`
-  const temp = (await $.env.get('TEMP')) ?? `${home}/AppData/Local/Temp`
-  const scope: Scope = {
-    root: normPath(rootDir, rootDir, home),
-    // Claude Code's own folder for this project (memory, transcripts) and the user's temp folder
-    // count as allowed.
-    allowed: [...listed, projectDataDir(configDir, rootDir), temp].map(dir => normPath(dir, rootDir, home)),
-    session,
-    home,
-  }
+  const userTemp = `${home}/AppData/Local/Temp`
+  const temp = (await $.env.get('TEMP')) ?? userTemp
 
   // Git Bash's folders (Windows only): Git's own folder, from the bash Claude Code is told to use
   // or the usual install place, and the temp folder.
@@ -180,6 +173,17 @@ async function guardScope($: EngineInterface, session: string[]) {
           tmp: temp,
         }
       : undefined
+
+  const scope: Scope = {
+    root: normPath(rootDir, rootDir, home),
+    // Claude Code's own folder for this project (memory, transcripts), the temp folders and Git
+    // Bash's own folder (`/usr`, `/etc`, `/dev` ...) count as allowed.
+    allowed: [...listed, projectDataDir(configDir, rootDir), temp, userTemp, ...(mounts ? [mounts.root] : [])].map(
+      dir => normPath(dir, rootDir, home),
+    ),
+    session,
+    home,
+  }
 
   return { scope, cwd, mounts, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
 }
