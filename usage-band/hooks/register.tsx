@@ -33,6 +33,7 @@ import {
   loadAllowedDirs,
   normPath,
   projectDataDir,
+  withAllowedDirs,
 } from './guard'
 import type { Mounts, Scope } from './guard'
 
@@ -99,7 +100,15 @@ async function guardScope($: EngineInterface, session: string[]) {
     home,
   }
 
-  return { scope, cwd, mounts, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
+  return {
+    scope,
+    cwd,
+    mounts,
+    claudeMd,
+    listed,
+    claudeMdFile: `${rootDir}/CLAUDE.md`,
+    claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home),
+  }
 }
 
 const snapshot = (context: SessionContextUsage, rateLimits: SessionRateLimit[]): Snapshot => ({
@@ -629,7 +638,7 @@ export const register: Register = (on, options) => {
     }
 
     const input = e as unknown as Record<string, unknown>
-    const { scope, cwd, mounts, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
+    const { scope, cwd, mounts, claudeMd, listed, claudeMdFile, claudeMdPath } = await guardScope($, sessionDirs)
     const candidates = callCandidates(e.tool, input, cwd, scope.home, mounts)
 
     if (candidates === null) {
@@ -667,14 +676,18 @@ export const register: Register = (on, options) => {
     const paths = outside.map(o => o.path).join(', ')
     const answer = await $.ui.ask(text.ask(paths, scope.root), {
       header: text.header,
-      options: [text.allowOnce, text.allowSession, text.refuse],
+      options: [text.allowOnce, text.allowSession, text.allowAlways, text.refuse],
     })
 
-    if (answer !== text.allowOnce && answer !== text.allowSession) {
+    if (answer !== text.allowOnce && answer !== text.allowSession && answer !== text.allowAlways) {
       return { deny: text.refused(paths) }
     }
-    if (answer === text.allowSession) {
+    if (answer !== text.allowOnce) {
       sessionDirs.push(...outside.map(o => o.dir))
+    }
+    // Written by the mod itself, not by a tool, so the list-change question doesn't come up.
+    if (answer === text.allowAlways) {
+      await $.fs.write(claudeMdFile, withAllowedDirs(claudeMd, outside.map(o => o.dir), scope.home))
     }
     if (e.tool_use_id !== undefined && READ_TOOLS.includes(e.tool)) {
       allowedCalls.add(e.tool_use_id)

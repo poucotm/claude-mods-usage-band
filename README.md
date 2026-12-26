@@ -150,6 +150,7 @@ Turn on **Guard outside paths** in `/config` to keep Claude inside the project. 
 
 - **Allow once**: the call goes ahead.
 - **Allow for this session**: the call goes ahead, and that folder isn't asked about again until the session ends or `/reload-plugins`.
+- **Always allow (add to CLAUDE.md)**: the call goes ahead, and that folder is added to the project's `CLAUDE.md` under `Allowed External Directories` (the section, or the file, is created when missing), so it isn't asked about again in any session.
 - **Refuse**, or closing the question: the call doesn't run, and Claude is told you refused.
 
 The question is in English, or in Korean when Claude Code's `language` setting is Korean.

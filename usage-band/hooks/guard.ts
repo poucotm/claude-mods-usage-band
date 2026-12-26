@@ -29,6 +29,7 @@ const GUARD_TEXT = {
   en: {
     allowOnce: 'Allow once',
     allowSession: 'Allow for this session',
+    allowAlways: 'Always allow (add to CLAUDE.md)',
     refuse: 'Refuse',
     header: 'Path check',
     ask: (paths: string, root: string) => `[Outside the project] ${paths} is outside the project folder (${root}). Allow access?`,
@@ -43,6 +44,7 @@ const GUARD_TEXT = {
   ko: {
     allowOnce: '이번만 허용',
     allowSession: '이번 세션 동안 허용',
+    allowAlways: '항상 허용 (CLAUDE.md 에 추가)',
     refuse: '거부',
     header: '경로 확인',
     ask: (paths: string, root: string) => `[프로젝트 외부 접근] ${paths} 은(는) 프로젝트 디렉토리(${root}) 밖입니다. 접근해도 될까요?`,
@@ -168,6 +170,40 @@ export function loadAllowedDirs(text: string): string[] {
   }
 
   return dirs
+}
+
+/**
+ * CLAUDE.md's text with these folders added to its Allowed External Directories list (after the
+ * last item, or as a new section at the end). Folders already listed are skipped; home reads as `~`.
+ */
+export function withAllowedDirs(text: string, dirs: string[], home: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const listed = loadAllowedDirs(text).map(dir => normPath(dir, home, home))
+  const homeDir = normPath(home, home, home)
+  const items = [...new Set(dirs)]
+    .filter(dir => !listed.includes(dir))
+    .map(dir => `- \`${isInside(dir, homeDir) ? `~${dir.slice(homeDir.length)}` : dir}\``)
+
+  if (items.length === 0) {
+    return text
+  }
+
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex(line => ALLOWED_SECTION_PATTERN.test(line))
+
+  if (start === -1) {
+    const before = text === '' ? '' : text.replace(/(\r?\n)*$/, '') + eol + eol
+    return `${before}# Allowed External Directories${eol}${eol}${items.join(eol)}${eol}`
+  }
+
+  let at = start + 1
+  for (let i = start + 1; i < lines.length && !HEADING_PATTERN.test(lines[i]); i++) {
+    if (ALLOWED_ITEM_PATTERN.test(lines[i])) {
+      at = i + 1
+    }
+  }
+  lines.splice(at, 0, ...items)
+  return lines.join(eol)
 }
 
 /** The file's content after this Edit or Write, or null for other tools. */

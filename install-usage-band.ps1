@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.30",
+  "version": "0.5.31",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -119,6 +119,7 @@ import {
   loadAllowedDirs,
   normPath,
   projectDataDir,
+  withAllowedDirs,
 } from './guard'
 import type { Mounts, Scope } from './guard'
 
@@ -185,7 +186,15 @@ async function guardScope($: EngineInterface, session: string[]) {
     home,
   }
 
-  return { scope, cwd, mounts, claudeMd, listed, claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home) }
+  return {
+    scope,
+    cwd,
+    mounts,
+    claudeMd,
+    listed,
+    claudeMdFile: `${rootDir}/CLAUDE.md`,
+    claudeMdPath: normPath(`${rootDir}/CLAUDE.md`, rootDir, home),
+  }
 }
 
 const snapshot = (context: SessionContextUsage, rateLimits: SessionRateLimit[]): Snapshot => ({
@@ -715,7 +724,7 @@ export const register: Register = (on, options) => {
     }
 
     const input = e as unknown as Record<string, unknown>
-    const { scope, cwd, mounts, claudeMd, listed, claudeMdPath } = await guardScope($, sessionDirs)
+    const { scope, cwd, mounts, claudeMd, listed, claudeMdFile, claudeMdPath } = await guardScope($, sessionDirs)
     const candidates = callCandidates(e.tool, input, cwd, scope.home, mounts)
 
     if (candidates === null) {
@@ -753,14 +762,18 @@ export const register: Register = (on, options) => {
     const paths = outside.map(o => o.path).join(', ')
     const answer = await $.ui.ask(text.ask(paths, scope.root), {
       header: text.header,
-      options: [text.allowOnce, text.allowSession, text.refuse],
+      options: [text.allowOnce, text.allowSession, text.allowAlways, text.refuse],
     })
 
-    if (answer !== text.allowOnce && answer !== text.allowSession) {
+    if (answer !== text.allowOnce && answer !== text.allowSession && answer !== text.allowAlways) {
       return { deny: text.refused(paths) }
     }
-    if (answer === text.allowSession) {
+    if (answer !== text.allowOnce) {
       sessionDirs.push(...outside.map(o => o.dir))
+    }
+    // Written by the mod itself, not by a tool, so the list-change question doesn't come up.
+    if (answer === text.allowAlways) {
+      await $.fs.write(claudeMdFile, withAllowedDirs(claudeMd, outside.map(o => o.dir), scope.home))
     }
     if (e.tool_use_id !== undefined && READ_TOOLS.includes(e.tool)) {
       allowedCalls.add(e.tool_use_id)
@@ -974,6 +987,7 @@ const GUARD_TEXT = {
   en: {
     allowOnce: 'Allow once',
     allowSession: 'Allow for this session',
+    allowAlways: 'Always allow (add to CLAUDE.md)',
     refuse: 'Refuse',
     header: 'Path check',
     ask: (paths: string, root: string) => `[Outside the project] ${paths} is outside the project folder (${root}). Allow access?`,
@@ -988,6 +1002,7 @@ const GUARD_TEXT = {
   ko: {
     allowOnce: '이번만 허용',
     allowSession: '이번 세션 동안 허용',
+    allowAlways: '항상 허용 (CLAUDE.md 에 추가)',
     refuse: '거부',
     header: '경로 확인',
     ask: (paths: string, root: string) => `[프로젝트 외부 접근] ${paths} 은(는) 프로젝트 디렉토리(${root}) 밖입니다. 접근해도 될까요?`,
@@ -1113,6 +1128,40 @@ export function loadAllowedDirs(text: string): string[] {
   }
 
   return dirs
+}
+
+/**
+ * CLAUDE.md's text with these folders added to its Allowed External Directories list (after the
+ * last item, or as a new section at the end). Folders already listed are skipped; home reads as `~`.
+ */
+export function withAllowedDirs(text: string, dirs: string[], home: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const listed = loadAllowedDirs(text).map(dir => normPath(dir, home, home))
+  const homeDir = normPath(home, home, home)
+  const items = [...new Set(dirs)]
+    .filter(dir => !listed.includes(dir))
+    .map(dir => `- \`${isInside(dir, homeDir) ? `~${dir.slice(homeDir.length)}` : dir}\``)
+
+  if (items.length === 0) {
+    return text
+  }
+
+  const lines = text.split(/\r?\n/)
+  const start = lines.findIndex(line => ALLOWED_SECTION_PATTERN.test(line))
+
+  if (start === -1) {
+    const before = text === '' ? '' : text.replace(/(\r?\n)*$/, '') + eol + eol
+    return `${before}# Allowed External Directories${eol}${eol}${items.join(eol)}${eol}`
+  }
+
+  let at = start + 1
+  for (let i = start + 1; i < lines.length && !HEADING_PATTERN.test(lines[i]); i++) {
+    if (ALLOWED_ITEM_PATTERN.test(lines[i])) {
+      at = i + 1
+    }
+  }
+  lines.splice(at, 0, ...items)
+  return lines.join(eol)
 }
 
 /** The file's content after this Edit or Write, or null for other tools. */
