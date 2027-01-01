@@ -133,6 +133,8 @@ When either happens, the mod checks which window is in front:
 - If it's the **VS Code window of this project** (its title contains the project folder name), or a **Windows Terminal** / **PowerShell / console** window, nothing happens — you're assumed to be watching.
 - Otherwise, including another VS Code window, the notification above is shown.
 
+`Interrupted` skips this check and is always shown, whatever window is in front, so an interrupt in a session you aren't looking at doesn't go unnoticed (it also appears when you press Esc yourself).
+
 **Click the notification to jump back.** The mod remembers the window you typed your last prompt in (VS Code, Windows Terminal or PowerShell) and brings it to the front when you click. This works from the first prompt you send in a session.
 
 Subagents finishing their own work don't trigger it; only the main conversation does. A permission prompt and a question that arrive together raise a single notification.
@@ -142,7 +144,7 @@ The toast is sent as an app named **Claude Code Notification**, registered for t
 **Limitations**
 
 - VS Code windows are told apart by their title. Another VS Code window with a folder of the same name, or a `window.title` setting that leaves the folder name out, isn't distinguished.
-- Terminal windows are checked per program: while any Windows Terminal or PowerShell window is in front, no notification is shown.
+- Terminal windows are checked per program: while any Windows Terminal or PowerShell window is in front, no notification is shown (except `Interrupted`).
 - If notifications for Claude Code Notification are turned off in Windows Settings, or Do Not Disturb is on, you won't see the toast.
 
 ## Path guard

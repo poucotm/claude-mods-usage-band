@@ -278,9 +278,10 @@ async function notifyAsk($: EngineInterface) {
 }
 
 // A Windows toast of `message`, unless Claude Code's window is in front. The logo is
-// claude.png in the mod's folder; without it the toast has no logo. A red toast shows
-// claude-red.png instead, made from claude.png the first time it's needed.
-async function notifyIfAway($: EngineInterface, message: string, isRed = false) {
+// claude.png in the mod's folder; without it the toast has no logo. An interruption is
+// shown whatever window is in front, with claude-red.png, made from claude.png the
+// first time it's needed.
+async function notifyIfAway($: EngineInterface, message: string, isInterrupted = false) {
   try {
     const folder = (await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? ''
     const logo = `${$.plugin.root}/claude.png`.replace(/'/g, "''")
@@ -301,8 +302,9 @@ async function notifyIfAway($: EngineInterface, message: string, isRed = false) 
       `$title = New-Object System.Text.StringBuilder 512`,
       `[void][W.U]::GetWindowText($hwnd, $title, 512)`,
       `$project = '${project}'`,
-      `if ($name -eq 'Code' -and $project -and $title.ToString().IndexOf($project, [StringComparison]::OrdinalIgnoreCase) -ge 0) { exit }`,
-      `if (@(${terminals}) -contains $name) { exit }`,
+      `$always = $${isInterrupted}`,
+      `if (-not $always -and $name -eq 'Code' -and $project -and $title.ToString().IndexOf($project, [StringComparison]::OrdinalIgnoreCase) -ge 0) { exit }`,
+      `if (-not $always -and @(${terminals}) -contains $name) { exit }`,
       `$logo = '${logo}'`,
       `if (-not (Test-Path $logo)) { $logo = $null }`,
       `$key = 'HKCU:\\Software\\Classes\\AppUserModelId\\${APP_ID}'`,
@@ -310,7 +312,7 @@ async function notifyIfAway($: EngineInterface, message: string, isRed = false) 
       `Set-ItemProperty -Path $key -Name DisplayName -Value 'Claude Code Notification'`,
       `if ($logo) { Set-ItemProperty -Path $key -Name IconUri -Value ($logo -replace '/', '\\') }`,
       `$shown = $logo`,
-      `if ($logo -and $${isRed}) { $shown = $logo -replace 'claude\\.png$', 'claude-red.png'; if (-not (Test-Path $shown)) { Add-Type -AssemblyName System.Drawing; $src = [System.Drawing.Image]::FromFile($logo); $dst = New-Object System.Drawing.Bitmap $src.Width, $src.Height; $g = [System.Drawing.Graphics]::FromImage($dst); $m = New-Object System.Drawing.Imaging.ColorMatrix; $m.Matrix00 = 0; $m.Matrix11 = 0; $m.Matrix22 = 0; $m.Matrix40 = 0.88; $m.Matrix41 = 0.2; $m.Matrix42 = 0.29; $a = New-Object System.Drawing.Imaging.ImageAttributes; $a.SetColorMatrix($m); $g.DrawImage($src, [System.Drawing.Rectangle]::new(0, 0, $src.Width, $src.Height), 0, 0, $src.Width, $src.Height, [System.Drawing.GraphicsUnit]::Pixel, $a); $dst.Save($shown, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $dst.Dispose(); $src.Dispose() } }`,
+      `if ($logo -and $always) { $shown = $logo -replace 'claude\\.png$', 'claude-red.png'; if (-not (Test-Path $shown)) { Add-Type -AssemblyName System.Drawing; $src = [System.Drawing.Image]::FromFile($logo); $dst = New-Object System.Drawing.Bitmap $src.Width, $src.Height; $g = [System.Drawing.Graphics]::FromImage($dst); $m = New-Object System.Drawing.Imaging.ColorMatrix; $m.Matrix00 = 0; $m.Matrix11 = 0; $m.Matrix22 = 0; $m.Matrix40 = 0.88; $m.Matrix41 = 0.2; $m.Matrix42 = 0.29; $a = New-Object System.Drawing.Imaging.ImageAttributes; $a.SetColorMatrix($m); $g.DrawImage($src, [System.Drawing.Rectangle]::new(0, 0, $src.Width, $src.Height), 0, 0, $src.Width, $src.Height, [System.Drawing.GraphicsUnit]::Pixel, $a); $dst.Save($shown, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $dst.Dispose(); $src.Dispose() } }`,
       `$image = if ($shown) { "<image placement='appLogoOverride' src='" + ([Uri]$shown).AbsoluteUri + "'/>" } else { '' }`,
       `$body = '${body}'`,
       `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]`,
