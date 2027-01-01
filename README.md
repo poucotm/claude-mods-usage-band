@@ -125,6 +125,7 @@ Start a long task, switch to your browser or another app, and get a Windows noti
 - **First line:** `Claude Code`.
 - **Second line:** what happened, with the project folder so you can tell sessions apart:
   - `Answer Complete (<project folder>)` when an answer finishes;
+  - `Interrupted (<project folder>)`, with the logo in red, when a turn was interrupted (Esc, Ctrl+C) instead of finishing;
   - `Waiting for your answer (<project folder>)` when Claude asks for permission (Yes/No) or asks you a question.
 
 When either happens, the mod checks which window is in front:
@@ -229,6 +230,7 @@ install-usage-band.ps1        installer; contains all mod code files
 claude.ico                    source of the notification logo (converted to claude.png on install)
 usage-band/
   claude.png                  notification logo
+  claude-red.png              red logo for the Interrupted notification (made from claude.png on first use)
   focus.vbs, focus.ps1        bring Claude Code's window to the front when a notification is clicked
   .claude-plugin/plugin.json  manifest and the /config options
   hooks/hooks.json            points to the hooks module

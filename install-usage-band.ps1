@@ -32,7 +32,7 @@ $files = @(
 @{ Path = '.claude-plugin/plugin.json'; Newline = $false; Text = @'
 {
   "name": "usage-band",
-  "version": "0.5.31",
+  "version": "0.5.32",
   "description": "Shows rate-limit usage, context fill, the current model and a busy/idle icon above the prompt",
   "types": "./types/index.d.ts",
   "author": {
@@ -340,8 +340,9 @@ const TERMINALS = ['WindowsTerminal', 'powershell', 'pwsh', 'conhost', 'OpenCons
 // The Windows app the toast is sent as: registered under the current user as "Claude Code Notification".
 const APP_ID = 'ClaudeCode.Usage-Band'
 
-// The notification lines: an answer that finished, and a prompt that waits on the person.
+// The notification lines: an answer that finished, one that was interrupted, and a prompt that waits on the person.
 const ANSWER_COMPLETE = 'Answer Complete'
+const INTERRUPTED = 'Interrupted'
 const WAITING = 'Waiting for your answer'
 
 // A permission prompt and a question dialog can both stand for one ask: the second within
@@ -363,8 +364,9 @@ async function notifyAsk($: EngineInterface) {
 }
 
 // A Windows toast of `message`, unless Claude Code's window is in front. The logo is
-// claude.png in the mod's folder; without it the toast has no logo.
-async function notifyIfAway($: EngineInterface, message: string) {
+// claude.png in the mod's folder; without it the toast has no logo. A red toast shows
+// claude-red.png instead, made from claude.png the first time it's needed.
+async function notifyIfAway($: EngineInterface, message: string, isRed = false) {
   try {
     const folder = (await $.session.root()).split(/[\\/]/).filter(Boolean).pop() ?? ''
     const logo = `${$.plugin.root}/claude.png`.replace(/'/g, "''")
@@ -393,7 +395,9 @@ async function notifyIfAway($: EngineInterface, message: string) {
       `if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }`,
       `Set-ItemProperty -Path $key -Name DisplayName -Value 'Claude Code Notification'`,
       `if ($logo) { Set-ItemProperty -Path $key -Name IconUri -Value ($logo -replace '/', '\\') }`,
-      `$image = if ($logo) { "<image placement='appLogoOverride' src='" + ([Uri]$logo).AbsoluteUri + "'/>" } else { '' }`,
+      `$shown = $logo`,
+      `if ($logo -and $${isRed}) { $shown = $logo -replace 'claude\\.png$', 'claude-red.png'; if (-not (Test-Path $shown)) { Add-Type -AssemblyName System.Drawing; $src = [System.Drawing.Image]::FromFile($logo); $dst = New-Object System.Drawing.Bitmap $src.Width, $src.Height; $g = [System.Drawing.Graphics]::FromImage($dst); $m = New-Object System.Drawing.Imaging.ColorMatrix; $m.Matrix00 = 0; $m.Matrix11 = 0; $m.Matrix22 = 0; $m.Matrix40 = 0.88; $m.Matrix41 = 0.2; $m.Matrix42 = 0.29; $a = New-Object System.Drawing.Imaging.ImageAttributes; $a.SetColorMatrix($m); $g.DrawImage($src, [System.Drawing.Rectangle]::new(0, 0, $src.Width, $src.Height), 0, 0, $src.Width, $src.Height, [System.Drawing.GraphicsUnit]::Pixel, $a); $dst.Save($shown, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $dst.Dispose(); $src.Dispose() } }`,
+      `$image = if ($shown) { "<image placement='appLogoOverride' src='" + ([Uri]$shown).AbsoluteUri + "'/>" } else { '' }`,
       `$body = '${body}'`,
       `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]`,
       `[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]`,
@@ -693,7 +697,7 @@ export const register: Register = (on, options) => {
       await update($, isBusy, () => false)
       void touchCache($)
       if (notify) {
-        void notifyIfAway($, ANSWER_COMPLETE)
+        void notifyIfAway($, e.isAborted ? INTERRUPTED : ANSWER_COMPLETE, e.isAborted)
       }
     }
 
